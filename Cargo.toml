@@ -35,9 +35,9 @@ openssl-sys = { version = "0.9", features = ["vendored"] }
 signal-hook = "0.3"
 
 [dev-dependencies]
-libc = "0.2"
-tempfile = "3"
-tiny_http = "0.12"
+libc = "=0.2.191"
+tempfile = "=3.27.0"
+tiny_http = "=0.12.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 arboard = { version = "3", default-features = false }
