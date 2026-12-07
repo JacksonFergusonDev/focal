@@ -453,9 +453,10 @@ impl Session {
     pub fn start<S: AsRef<OsStr>>(cwd: &Path, args: &[S], extra: &[(&str, &str)]) -> Self {
         let (master, slave) = openpty();
         let name = unsafe {
-            let raw = libc::ttyname(slave.as_raw_fd());
-            assert!(!raw.is_null(), "ttyname");
-            PathBuf::from(std::ffi::CStr::from_ptr(raw).to_str().unwrap())
+            let mut buf = [0 as libc::c_char; 512];
+            let rc = libc::ttyname_r(slave.as_raw_fd(), buf.as_mut_ptr(), buf.len());
+            assert_eq!(rc, 0, "ttyname_r failed: errno {rc}");
+            PathBuf::from(std::ffi::CStr::from_ptr(buf.as_ptr()).to_str().unwrap())
         };
         let before = tcgetattr(slave.as_raw_fd());
         let output = cwd.parent().unwrap().join("result.md");
