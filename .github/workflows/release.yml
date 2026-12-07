@@ -95,7 +95,7 @@ jobs:
       matrix:
         include:
           - platform: macOS arm64
-            os: macos-15
+            os: macos-26
             target: aarch64-apple-darwin
           - platform: macOS x64
             os: macos-15-intel
@@ -181,7 +181,7 @@ jobs:
       matrix:
         include:
           - platform: macOS arm64
-            os: macos-15
+            os: macos-26
             target: aarch64-apple-darwin
             manylinux: off
           - platform: macOS x64
