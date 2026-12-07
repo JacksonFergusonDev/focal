@@ -8,12 +8,30 @@ use clap::{Parser, Subcommand};
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 
-/// Public commands and their one-line descriptions, in help-menu order.
-pub const COMMANDS: [(&str, &str); 13] = [
+/// Declares [`COMMANDS`], adding `ask` where the `;` sits on the targets that build it.
+macro_rules! commands {
+    ($($before:expr),* ; $($after:expr),* $(,)?) => {
+        /// Public commands and their one-line descriptions, in help-menu order.
+        #[cfg(focal_ask)]
+        pub const COMMANDS: &[(&str, &str)] = &[
+            $($before,)*
+            (
+                "ask",
+                "Finds the files that answer a question with Apple's on-device model.",
+            ),
+            $($after),*
+        ];
+        /// Public commands and their one-line descriptions, in help-menu order.
+        #[cfg(not(focal_ask))]
+        pub const COMMANDS: &[(&str, &str)] = &[$($before,)* $($after),*];
+    };
+}
+
+commands![
     (
         "api",
         "Extracts and copies an overview of Python classes and functions.",
-    ),
+    );
     (
         "ci-fail",
         "Fetches and formats GitHub Actions CI failure logs.",
@@ -70,6 +88,9 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// Find the files that answer a question with Apple's on-device model, then copy them.
+    #[cfg(focal_ask)]
+    Ask(crate::ask::Args),
     /// Extract the repository directory tree, up to six levels deep.
     Tree,
     /// Search for a regex and extract matches with five lines of context.

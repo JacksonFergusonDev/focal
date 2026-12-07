@@ -120,6 +120,8 @@ jobs:
       - name: Build release binary
         env:
           TARGET: ${{ matrix.target }}
+          # Fail rather than ship a stubbed `focal ask` if the runner's SDK predates macOS 26.
+          FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
         run: cargo build --release --locked --target "$TARGET"
 
       - name: Check linked libraries
@@ -201,6 +203,9 @@ jobs:
           persist-credentials: false
 
       - name: Build wheel with maturin
+        env:
+          # Fail rather than ship a stubbed `focal ask` if the runner's SDK predates macOS 26.
+          FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: ${{ matrix.target }}

@@ -6,8 +6,10 @@ use common::*;
 use std::path::Path;
 use std::process::Output;
 
-const COMMANDS: [&str; 13] = [
+const COMMANDS: &[&str] = &[
     "api",
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    "ask",
     "ci-fail",
     "context",
     "diff",

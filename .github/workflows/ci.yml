@@ -155,6 +155,9 @@ jobs:
           cache-all-crates: true
 
       - name: Run unit and CLI contract tests
+        env:
+          # Fail if the runner's SDK predates macOS 26, which would leave out `focal ask`.
+          FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
         run: cargo test --locked --all-targets --no-fail-fast
 
   # The release build with no developer tools on PATH, the way users run it.
@@ -181,6 +184,8 @@ jobs:
           cache-all-crates: true
 
       - name: Build release binary
+        env:
+          FOCAL_REQUIRE_ASK: "1"
         run: cargo build --locked --release
 
       - name: Check linked libraries
