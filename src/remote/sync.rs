@@ -24,6 +24,8 @@ pub fn clone(url: &str, dest: &Path) -> Result<(), Error> {
         && let Ok(head) = repo.find_reference("HEAD")
         && let Some(branch) = head
             .symbolic_target()
+            .ok()
+            .flatten()
             .and_then(|name| name.strip_prefix("refs/heads/"))
     {
         let tracking = format!("refs/remotes/origin/{branch}");
@@ -59,7 +61,7 @@ pub fn is_partial(entry: &Path) -> bool {
                 .is_ok_and(|mut entries| {
                     let mut promisor = false;
                     while let Some(Ok(entry)) = entries.next() {
-                        promisor |= entry.value() == Some("true");
+                        promisor |= entry.value().is_ok_and(|value| value == "true");
                     }
                     promisor
                 })
@@ -78,7 +80,7 @@ pub fn allow_partial_clones() {
 pub fn fetch(repo: &Repository) -> Result<Option<String>, Error> {
     let mut default = None;
     let names = repo.remotes()?;
-    for name in names.iter().flatten() {
+    for name in names.iter().flatten().flatten() {
         let mut remote = repo.find_remote(name)?;
         let url = remote.url().unwrap_or_default().to_owned();
         let mut options = FetchOptions::new();
@@ -89,7 +91,7 @@ pub fn fetch(repo: &Repository) -> Result<Option<String>, Error> {
             default = connection
                 .default_branch()
                 .ok()
-                .and_then(|branch| branch.as_str().map(str::to_owned));
+                .and_then(|branch| branch.as_str().ok().map(str::to_owned));
             connection
                 .remote()
                 .fetch(&[] as &[&str], Some(&mut options), None)?;
@@ -114,6 +116,8 @@ pub fn reset_to_default(repo: &Repository, default: Option<&str>) -> Result<(), 
     let commit = remote_head.resolve()?.peel_to_commit()?;
     let name = remote_head
         .symbolic_target()
+        .ok()
+        .flatten()
         .and_then(|target| target.strip_prefix("refs/remotes/origin/"))
         .map(str::to_owned);
 
@@ -123,6 +127,8 @@ pub fn reset_to_default(repo: &Repository, default: Option<&str>) -> Result<(), 
     let current = repo
         .find_reference("HEAD")?
         .symbolic_target()
+        .ok()
+        .flatten()
         .map(str::to_owned);
     if let (Some(name), Some(local)) = (&name, &local)
         && current.as_deref() != Some(local)
@@ -143,7 +149,13 @@ fn tracking_ref(repo: &Repository, branch: &str) -> Option<String> {
     remote
         .refspecs()
         .filter(|spec| spec.direction() == Direction::Fetch && spec.src_matches(branch))
-        .find_map(|spec| spec.transform(branch).ok()?.as_str().map(str::to_owned))
+        .find_map(|spec| {
+            spec.transform(branch)
+                .ok()?
+                .as_str()
+                .ok()
+                .map(str::to_owned)
+        })
 }
 
 /// Transport callbacks: credentials from the user's Git configuration and, when
