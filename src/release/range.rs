@@ -40,6 +40,7 @@ pub fn tags(repo: &Repository) -> Result<Vec<Tag>, git2::Error> {
         let reference = reference?;
         let Some(name) = reference
             .name()
+            .ok()
             .and_then(|name| name.strip_prefix("refs/tags/"))
         else {
             continue;

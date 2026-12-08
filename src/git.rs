@@ -21,6 +21,8 @@ pub fn head(repo: &Repository) -> Result<(String, String), git2::Error> {
     let reference = repo.find_reference("HEAD")?;
     let branch = reference
         .symbolic_target()
+        .ok()
+        .flatten()
         .and_then(|name| name.strip_prefix("refs/heads/"))
         .unwrap_or("")
         .to_owned();

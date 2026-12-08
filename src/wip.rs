@@ -35,7 +35,7 @@ fn base_ref(repo: &Repository, target: Option<&str>) -> io::Result<String> {
     let remote_default = repo
         .find_reference("refs/remotes/origin/HEAD")
         .ok()
-        .and_then(|r| r.symbolic_target().map(str::to_owned))
+        .and_then(|r| r.symbolic_target().ok().flatten().map(str::to_owned))
         .map(|name| match name.strip_prefix("refs/remotes/origin/") {
             Some(branch) => branch.to_owned(),
             None => name.rsplit('/').next().unwrap_or_default().to_owned(),
@@ -125,7 +125,7 @@ fn topology(repo: &Repository, base: Oid, now: i64) -> Result<String, git2::Erro
         let mut block = format!(
             "[{}] {} ({})",
             short(&commit)?,
-            commit.summary().unwrap_or_default(),
+            commit.summary().ok().flatten().unwrap_or_default(),
             relative_date(commit.committer().when().seconds(), now)
         );
         if commit.parent_count() <= 1 {
