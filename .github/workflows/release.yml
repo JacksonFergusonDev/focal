@@ -209,7 +209,9 @@ jobs:
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
           target: ${{ matrix.target }}
-          args: --release --out dist
+          # Skip Mach-O repair on macOS arm64: `foundation-models` links @rpath/libswift_Concurrency.dylib
+          # from the macOS dyld shared cache, which maturin cannot locate on disk to vendor.
+          args: --release --out dist${{ matrix.target == 'aarch64-apple-darwin' && ' --auditwheel skip' || '' }}
           manylinux: ${{ matrix.manylinux }}
           # Pin the compiler like the other jobs; runner images ship older Rust
           # (macos-15-intel had 1.98, below html-to-markdown-rs's 1.99 minimum).
@@ -328,7 +330,7 @@ jobs:
     if: ${{ !failure() && !cancelled() && (github.event_name != 'push' || needs.github-release.result == 'success') }}
     permissions:
       contents: read
-    uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/workflows/update-homebrew-binary.yml@8ee8c152c3c778b6fb030e6543fda2937ee33e78 # main
+    uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/workflows/update-homebrew-binary.yml@b4924e232fe5a01a063327095ea4d37486233f60 # main
     with:
       tag: v${{ needs.verify.outputs.version }}
       formula_path: Formula/focal.rb
