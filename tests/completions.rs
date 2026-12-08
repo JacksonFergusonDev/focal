@@ -8,8 +8,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const COMMANDS: [&str; 13] = [
+const COMMANDS: &[&str] = &[
     "api",
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    "ask",
     "ci-fail",
     "context",
     "diff",
@@ -218,7 +220,7 @@ fn check_bash_completes(words: &[&str], expected: &[&str]) {
 
 #[test]
 fn generated_bash_script_completes_commands() {
-    check_bash_completes(&[""], &COMMANDS);
+    check_bash_completes(&[""], COMMANDS);
 }
 
 #[test]

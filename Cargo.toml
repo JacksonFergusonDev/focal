@@ -42,6 +42,13 @@ tiny_http = "=0.12.0"
 [target.'cfg(target_os = "macos")'.dependencies]
 arboard = { version = "3", default-features = false }
 
+# `focal ask` runs Apple's on-device model, so only macOS on Apple silicon builds it.
+# build.rs sets the matching `focal_ask` cfg and the link flags the framework needs.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+foundation-models = { version = "0.12.3", features = ["macos_26_0", "async"] }
+# Drives the framework's async token count; no runtime needed.
+pollster = "0.4"
+
 # Smaller distributed binary. Keep panic = "unwind": the picker restores the terminal
 # from a Drop guard while a panic unwinds. opt-level stays at 3: "z" is about 30% smaller
 # but made PDF, web, and large-text extraction 1.5-2.4x slower in benchmarks.

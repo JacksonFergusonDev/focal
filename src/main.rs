@@ -15,6 +15,8 @@ macro_rules! eprint {
     }};
 }
 
+#[cfg(focal_ask)]
+mod ask;
 mod ci_fail;
 mod cli;
 mod clipboard;
@@ -91,6 +93,8 @@ fn dispatch(action: Action) -> io::Result<ExitCode> {
         Action::CiFail(args) => ci_fail::run(args),
         Action::ReleaseContext(args) => release::run(*args),
         Action::Completions(args) => completions::run(args),
+        #[cfg(focal_ask)]
+        Action::Ask(args) => ask::run(args),
     };
     result.map(|()| ExitCode::SUCCESS)
 }

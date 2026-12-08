@@ -118,7 +118,7 @@ jobs:
       matrix:
         include:
           - platform: macOS arm64
-            os: macos-15
+            os: macos-26
             target: aarch64-apple-darwin
           - platform: macOS x64
             os: macos-15-intel
@@ -155,12 +155,17 @@ jobs:
           cache-all-crates: true
 
       - name: Run unit and CLI contract tests
+        env:
+          # Fail if the runner's SDK predates macOS 26, which would leave out `focal ask`.
+          FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
         run: cargo test --locked --all-targets --no-fail-fast
 
   # The release build with no developer tools on PATH, the way users run it.
+  # Built on macos-26: `focal ask`'s Swift bridge needs the macOS 26.4+ SDK,
+  # newer than any Xcode on the macos-15 image.
   smoke:
     name: Smoke test the release binary
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
 
     steps:
@@ -181,6 +186,8 @@ jobs:
           cache-all-crates: true
 
       - name: Build release binary
+        env:
+          FOCAL_REQUIRE_ASK: "1"
         run: cargo build --locked --release
 
       - name: Check linked libraries
@@ -199,9 +206,46 @@ jobs:
           echo 'def main(): pass' > "$work/project/src/app.py"
           cd "$work/project"
           env -i HOME="$work" "$focal" --version
-          env -i HOME="$work" "$focal" --commands | grep -qx wip-context
-          env -i HOME="$work" "$focal" tree | grep -q 'app.py'
-          env -i HOME="$work" "$focal" search 'def main' | grep -q 'app.py'
-          env -i HOME="$work" "$focal" files --all | grep -q 'def main'
+          env -i HOME="$work" "$focal" --commands | grep -x wip-context >/dev/null
+          env -i HOME="$work" "$focal" tree | grep 'app.py' >/dev/null
+          env -i HOME="$work" "$focal" search 'def main' | grep 'app.py' >/dev/null
+          env -i HOME="$work" "$focal" files --all | grep 'def main' >/dev/null
           "$focal" completions bash | bash -n
           "$focal" completions zsh | zsh -n
+
+      - name: Upload binary for the macOS 15 launch check
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-focal
+          path: target/release/focal
+          retention-days: 1
+
+  # The arm64 binary weak-links FoundationModels and targets macOS 11, so it must
+  # still launch where the framework is missing; `ask` should refuse, not crash.
+  smoke-macos-15:
+    name: Smoke test on macOS 15
+    needs: smoke
+    runs-on: macos-15
+    timeout-minutes: 10
+
+    steps:
+      - name: Download binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-focal
+
+      - name: Run commands
+        run: |
+          chmod +x focal
+          focal="$PWD/focal"
+          work="$(mktemp -d)"
+          mkdir -p "$work/project/src"
+          echo 'def main(): pass' > "$work/project/src/app.py"
+          cd "$work/project"
+          env -i HOME="$work" "$focal" --version
+          env -i HOME="$work" "$focal" tree | grep 'app.py' >/dev/null
+          if out=$(env -i HOME="$work" "$focal" ask -y 'where is main' 2>&1); then
+            echo "::error::focal ask succeeded on macOS 15"; exit 1
+          fi
+          echo "$out"
+          grep -q 'needs macOS 26' <<<"$out"

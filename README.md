@@ -86,6 +86,23 @@ focal files src/ justfile
 focal context src/
 ```
 
+On a Mac with Apple silicon, `focal ask` finds the files for you. Apple's on-device model reads each file's path with a one-line summary Focal takes from the file itself (its doc comment or docstring, the names it defines, or the keys a config file holds), picks the few that answer your question, and opens the picker with them already marked:
+
+```bash
+# Ask in plain words, then confirm the suggested files in the picker
+focal ask "where are CI failure logs filtered"
+
+# Or skip the quoting: run it bare and type the question at the prompt
+focal ask
+
+# See exactly what the model is shown
+focal ask --print-listing "where are CI failure logs filtered"
+```
+
+In a large repository, `ask` lists the files that best match your question's words first, up to about half of the model's context window, and leaves out unsummarised test and doc files; asking from a subdirectory narrows it further.
+
+`ask` runs entirely on your Mac and needs macOS 26 or later with Apple Intelligence. On macOS 27 the model downloads only while Siri is on and Siri's language matches the system language. The command isn't built on Linux or Intel Macs.
+
 ### Git & Working Tree
 
 To grab the exact state of your current feature branch (uncommitted changes, commit topology, microscopic diffs) compared to your repository's default branch (or specify a custom base branch):
@@ -244,6 +261,7 @@ from the historical release snapshot. This background is omitted by default.
 
 | Command | Description |
 | --- | --- |
+| `focal ask [question]` | Finds the files that answer a question with Apple's on-device model, then copies them (macOS on Apple silicon only). |
 | `focal files [paths...]` | Interactively or directly extracts file and directory contents (`dir/` trailing slash syntax). |
 | `focal context [paths...]` | Generates a high-level project summary (tree, git status, manifests) with optional pre-selected files/dirs. |
 | `focal tree` | Generates and copies the repository directory tree, ignoring `.git` and build caches. |
@@ -328,6 +346,7 @@ eval "$(focal completions bash)"
 ### Optional Integrations
 
 - **Clipboard on Linux:** `wl-copy` (Wayland) or `xclip`/`xsel` (X11). Without one, Focal explains why and prints the payload to stdout.
+- **Apple Intelligence (for `focal ask`):** macOS 26+ on Apple silicon. On macOS 27, turn on Siri and match its language to the system language so the model downloads.
 - **GitHub CLI:** only used as a credential source (`gh auth token`) when no token is set in the environment.
 
 ---

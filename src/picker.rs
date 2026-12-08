@@ -90,6 +90,15 @@ impl State {
         self.matches.get(self.cursor).map(|&id| id as usize)
     }
 
+    /// Marks items up front, as if each had been toggled. Out-of-range ids are ignored.
+    pub fn mark(&mut self, ids: &[usize]) {
+        if self.multi {
+            let len = self.items.len();
+            self.marked
+                .extend(ids.iter().filter(|&&id| id < len).map(|&id| id as u32));
+        }
+    }
+
     pub fn marked(&self) -> Vec<usize> {
         self.marked.iter().map(|&id| id as usize).collect()
     }
@@ -390,6 +399,16 @@ pub fn pick(
     options: &Options,
     preview: Option<Arc<dyn Fn(usize) -> String + Send + Sync>>,
 ) -> io::Result<Outcome> {
+    pick_marked(items, options, preview, &[])
+}
+
+/// [`pick`], with the items at `marked` already marked.
+fn pick_marked(
+    items: Vec<Item>,
+    options: &Options,
+    preview: Option<Arc<dyn Fn(usize) -> String + Send + Sync>>,
+    marked: &[usize],
+) -> io::Result<Outcome> {
     let tty = OpenOptions::new()
         .read(true)
         .write(true)
@@ -403,6 +422,7 @@ pub fn pick(
         return Ok(Outcome::Selected(Vec::new()));
     }
     let mut state = State::new(items, options.multi);
+    state.mark(marked);
     let previewer = preview.map(Previewer::new);
     let mut previews: HashMap<usize, String> = HashMap::new();
 
@@ -461,6 +481,16 @@ pub fn pick_paths(
     prompt: &str,
     header: Vec<String>,
 ) -> io::Result<Option<Vec<std::path::PathBuf>>> {
+    pick_paths_marked(candidates, 0, prompt, header)
+}
+
+/// [`pick_paths`], with the first `marked` candidates already marked.
+pub fn pick_paths_marked(
+    candidates: Vec<std::path::PathBuf>,
+    marked: usize,
+    prompt: &str,
+    header: Vec<String>,
+) -> io::Result<Option<Vec<std::path::PathBuf>>> {
     let items = candidates
         .iter()
         .map(|path| {
@@ -482,7 +512,8 @@ pub fn pick_paths(
         header,
         multi: true,
     };
-    Ok(match pick(items, &options, Some(loader))? {
+    let marked: Vec<usize> = (0..marked.min(paths.len())).collect();
+    Ok(match pick_marked(items, &options, Some(loader), &marked)? {
         Outcome::Cancelled => None,
         Outcome::Selected(ids) => Some(ids.into_iter().map(|id| paths[id].clone()).collect()),
     })
@@ -612,6 +643,22 @@ mod tests {
             state.handle(key(KeyCode::Enter)),
             Step::Done(Outcome::Selected(vec![0]))
         );
+    }
+
+    #[test]
+    fn pre_marked_items_are_chosen_unless_unmarked() {
+        let mut state = State::new(items(&FILES), true);
+        state.mark(&[0, 2, 99]);
+        assert_eq!(state.marked(), vec![0, 2]);
+        state.handle(key(KeyCode::Tab));
+        assert_eq!(
+            state.handle(key(KeyCode::Enter)),
+            Step::Done(Outcome::Selected(vec![2]))
+        );
+
+        let mut single = State::new(items(&FILES), false);
+        single.mark(&[1]);
+        assert!(single.marked().is_empty());
     }
 
     #[test]
