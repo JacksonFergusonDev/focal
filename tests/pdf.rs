@@ -145,25 +145,33 @@ fn failure(tmp: &Path, name: &str, data: &[u8]) -> (String, String) {
 }
 
 #[test]
-fn encrypted_pdf_explains_why() {
+fn encrypted_pdf_with_empty_password_is_read() {
+    // Encrypted with an empty user password (RC4, 40-bit): opens without one, like in a viewer.
     let tmp = tempfile::tempdir().unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/encrypted.pdf");
+    write(tmp.path(), "locked.pdf", fs::read(fixture).unwrap());
+    let result = run(tmp.path(), &["locked.pdf"]);
+    assert_eq!(result.status.code(), Some(0), "{}", text(&result.stderr));
+    let out = text(&result.stdout);
+    assert!(out.contains("# PDF: locked.pdf\n\nHello focal"), "{out}");
+}
+
+#[test]
+fn password_protected_pdf_explains_why() {
+    // AES-128 with user password "focal".
+    let tmp = tempfile::tempdir().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/password.pdf");
     let (out, err) = failure(tmp.path(), "locked.pdf", &fs::read(fixture).unwrap());
     assert!(
-        out.contains("# PDF: locked.pdf\n\n[Could not extract PDF text: the PDF is encrypted"),
+        out.contains("# PDF: locked.pdf\n\n[Could not extract PDF text: the PDF is encrypted and requires a password"),
         "{out}"
     );
     assert!(
         err.contains("warning: could not extract text from locked.pdf: the PDF is encrypted"),
         "{err}"
     );
-    assert!(err.contains("hint: decrypt it first with qpdf"), "{err}");
     assert!(
-        err.contains("failed: (no text extracted): locked.pdf\n"),
-        "{err}"
-    );
-    assert!(
-        err.ends_with("Added fully: 1 files\nFailed (no text extracted): 1 files\n"),
+        err.contains("hint: decrypt it first with qpdf: `qpdf --password=<password>"),
         "{err}"
     );
 }
