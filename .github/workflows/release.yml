@@ -1,3 +1,18 @@
+# Releases focal when a version tag is pushed (`just bump <part>` pushes `main` and
+# the tag together). It reruns CI on the tagged commit, builds the CLI for each
+# target and the PyPI wheels, uploads the archives to a draft GitHub release,
+# publishes to PyPI, then publishes the release and updates the Homebrew formula.
+# The draft comes first because a PyPI upload can't be undone: if anything fails
+# before it, nothing public has changed and a rerun picks up the draft.
+#
+# Run it by hand (Actions > Release > Run workflow), or open a pull request that
+# changes the files listed under `pull_request`, for a dry run: it builds
+# everything, checks every release file is there and renders the Homebrew
+# formula, but creates no release, uploads nothing to PyPI and pushes nothing to
+# the tap. Its notes are git-cliff's unreleased commits.
+#
+# The build, packaging and draft-release steps come from
+# ci-cd-release-infrastructure, which the other Rust repositories share.
 name: Release
 
 on:
@@ -5,12 +20,24 @@ on:
     tags:
       - "v*.*.*"
   workflow_dispatch:
+  # Pull requests that change how a release is built get a dry run too.
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "pyproject.toml"
+      - "cliff.toml"
+      - "build.rs"
 
 permissions: {}
 
+# A newer push to a pull request replaces its dry run; releases never cancel.
 concurrency:
-  group: release-${{ github.ref_name }}
-  cancel-in-progress: false
+  group: release-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
 
 env:
   CARGO_TERM_COLOR: always
@@ -28,60 +55,18 @@ jobs:
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
   verify:
-    name: Verify version & generate notes
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    name: Check the tag and notes
     permissions:
       contents: read
-    outputs:
-      version: ${{ steps.meta.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # git-cliff needs the full history and tags to find this release's commits.
-          fetch-depth: 0
+    uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/workflows/verify-release.yml@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
+    with:
+      dry_run: ${{ github.event_name != 'push' }}
+      package_json: ""
+      tauri_conf: ""
+      notes_source: git-cliff
+      targets: aarch64-apple-darwin,x86_64-apple-darwin,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
+      macos_runner: macos-26
 
-      - name: Extract and verify version
-        id: meta
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          version="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
-          if [[ -z "$version" ]]; then
-            echo "::error::Could not read version from Cargo.toml"
-            exit 1
-          fi
-          if [[ "$EVENT_NAME" == "push" && "$REF_NAME" != "v${version}" ]]; then
-            echo "::error::Tag ${REF_NAME} does not match Cargo.toml version v${version}"
-            exit 1
-          fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
-      - name: Install uv (for git-cliff)
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: false
-
-      - name: Generate release notes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            uvx git-cliff@2.14.2 --latest --strip all --output RELEASE_NOTES.md
-          else
-            uvx git-cliff@2.14.2 --unreleased --strip all --output RELEASE_NOTES.md
-          fi
-
-      - name: Upload release notes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-notes
-          path: RELEASE_NOTES.md
-          if-no-files-found: error
-
-  # Fan out the 4 OS x Arch native binary builds in parallel alongside CI.
   build-binaries:
     name: Build binary / ${{ matrix.platform }}
     needs: verify
@@ -89,46 +74,29 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    defaults:
-      run:
-        shell: bash
+    env:
+      # Fail rather than ship a stubbed `focal ask` if the runner's SDK predates macOS 26.
+      FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: macOS arm64
-            os: macos-26
-            target: aarch64-apple-darwin
-          - platform: macOS x64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-          - platform: Linux x64
-            os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - platform: Linux arm64
-            os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-
+      matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install native Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - name: Build and package the binary
+        uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/actions/build-rust-binary@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
         with:
-          toolchain: 1.100.0-${{ matrix.target }}
+          target: ${{ matrix.target }}
+          toolchain: 1.100.0
+          binary: focal
+          version: ${{ needs.verify.outputs.version }}
 
-      - name: Build release binary
+      - name: Check linked libraries and completions
         env:
           TARGET: ${{ matrix.target }}
-          # Fail rather than ship a stubbed `focal ask` if the runner's SDK predates macOS 26.
-          FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
-        run: cargo build --release --locked --target "$TARGET"
-
-      - name: Check linked libraries
-        env:
-          TARGET: ${{ matrix.target }}
+          CROSS: ${{ matrix.cross }}
         run: |
           bin="target/${TARGET}/release/focal"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
@@ -144,80 +112,37 @@ jobs:
               exit 1
             fi
           fi
-
-      - name: Smoke-check and package archive
-        env:
-          VERSION: ${{ needs.verify.outputs.version }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          bin="target/${TARGET}/release/focal"
-          "$bin" --version | grep -F "$VERSION"
-          "$bin" completions bash | bash -n
-
-          mkdir -p dist-bin
-          archive="focal-v${VERSION}-${TARGET}.tar.gz"
-          tar -czf "dist-bin/${archive}" -C "target/${TARGET}/release" focal
-
-          if command -v sha256sum >/dev/null 2>&1; then
-            (cd dist-bin && sha256sum "${archive}" > "${archive}.sha256")
-          else
-            (cd dist-bin && shasum -a 256 "${archive}" > "${archive}.sha256")
+          # A cross-compiled binary may not run here; build-rust-binary checked its architecture.
+          if [[ "$CROSS" != "true" ]]; then
+            "$bin" completions bash | bash -n
           fi
 
-      - name: Upload binary archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bin-${{ matrix.target }}
-          path: dist-bin/*
-          if-no-files-found: error
-
-  # Fan out the 4 OS x Arch PyPI wheels in parallel via maturin.
   build-wheels:
     name: Build PyPI wheel / ${{ matrix.platform }}
+    needs: verify
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      # Fail rather than ship a stubbed `focal ask` if the runner's SDK predates macOS 26.
+      FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: macOS arm64
-            os: macos-26
-            target: aarch64-apple-darwin
-            manylinux: off
-          - platform: macOS x64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            manylinux: off
-          - platform: Linux x64
-            os: ubuntu-24.04
-            target: x86_64
-            manylinux: auto
-          - platform: Linux arm64
-            os: ubuntu-24.04-arm
-            target: aarch64
-            manylinux: auto
-
+      matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Build wheel with maturin
-        env:
-          # Fail rather than ship a stubbed `focal ask` if the runner's SDK predates macOS 26.
-          FOCAL_REQUIRE_ASK: ${{ matrix.target == 'aarch64-apple-darwin' && '1' || '' }}
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+      - name: Build the wheel
+        uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/actions/build-python-dist@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
         with:
           target: ${{ matrix.target }}
+          toolchain: 1.100.0
           # Skip Mach-O repair on macOS arm64: `foundation-models` links @rpath/libswift_Concurrency.dylib
           # from the macOS dyld shared cache, which maturin cannot locate on disk to vendor.
-          args: --release --out dist${{ matrix.target == 'aarch64-apple-darwin' && ' --auditwheel skip' || '' }}
-          manylinux: ${{ matrix.manylinux }}
-          # Pin the compiler like the other jobs; runner images ship older Rust
-          # (macos-15-intel had 1.98, below html-to-markdown-rs's 1.99 minimum).
-          rust-toolchain: 1.100.0
+          args: ${{ matrix.target == 'aarch64-apple-darwin' && '--auditwheel skip' || '' }}
           # Vendored OpenSSL (for git2) is built with Perl modules the manylinux images
           # do not ship by default.
           before-script-linux: |
@@ -227,15 +152,9 @@ jobs:
               yum install -y perl-IPC-Cmd perl-core
             fi
 
-      - name: Upload wheel
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wheels-${{ matrix.target }}
-          path: dist/*
-          if-no-files-found: error
-
   build-sdist:
     name: Build PyPI sdist
+    needs: verify
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
@@ -245,22 +164,50 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build sdist with maturin
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+      - name: Build the sdist
+        uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/actions/build-python-dist@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
         with:
-          command: sdist
-          args: --out dist
+          target: sdist
 
-      - name: Upload sdist
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  # A dry run stops after checking the files are all there.
+  github-release-draft:
+    name: Create draft GitHub Release
+    needs: [verify, checks, build-binaries, build-wheels, build-sdist]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: wheels-sdist
-          path: dist/*
-          if-no-files-found: error
+          name: notes
+          path: release
+
+      - name: Download binary archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bin-*
+          path: release
+          merge-multiple: true
+
+      - name: Create the draft release
+        uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/actions/create-draft-release@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
+        with:
+          tag: v${{ needs.verify.outputs.version }}
+          working-directory: release
+          notes-file: notes.md
+          prerelease: ${{ needs.verify.outputs.prerelease }}
+          dry-run: ${{ github.event_name != 'push' }}
+          files: |
+            focal-v*.tar.gz
+            focal-v*.tar.gz.sha256
 
   publish-pypi:
     name: Publish wheels to PyPI
-    needs: [checks, build-wheels, build-sdist]
+    needs: [github-release-draft]
     if: github.event_name == 'push'
     # pypa/gh-action-pypi-publish ships a linux/amd64-only container image.
     runs-on: ubuntu-24.04
@@ -270,7 +217,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-
     steps:
       - name: Download wheels and sdist
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -288,51 +234,30 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   github-release:
-    name: Create GitHub Release
-    needs: [verify, checks, build-binaries, publish-pypi]
+    name: Publish GitHub Release
+    needs: [verify, publish-pypi]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: write
-      id-token: write
-      attestations: write
-
     steps:
-      - name: Download release notes
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Publish the draft release
+        uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/actions/publish-draft-release@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
         with:
-          name: release-notes
-          path: .
-
-      - name: Download binary archives
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: bin-*
-          path: release-assets
-          merge-multiple: true
-
-      - name: Attest binary archives
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: release-assets/*.tar.gz
-
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" release-assets/* --verify-tag --title "$TAG" --notes-file RELEASE_NOTES.md
+          tag: v${{ needs.verify.outputs.version }}
+          prerelease: ${{ needs.verify.outputs.prerelease }}
 
   # Delegates formula rendering and tap push to ci-cd-release-infrastructure.
-  # On a workflow_dispatch dry run it uploads dry-run-formula without pushing.
+  # A dry run renders the formula and keeps it as an artifact without pushing.
+  # Prereleases leave the formula alone.
   sync-homebrew:
     name: Update Homebrew formula
-    needs: [verify, build-binaries, github-release]
-    if: ${{ !failure() && !cancelled() && (github.event_name != 'push' || needs.github-release.result == 'success') }}
+    needs: [verify, github-release-draft, github-release]
+    if: ${{ !failure() && !cancelled() && needs.verify.outputs.prerelease == 'false' && (github.event_name != 'push' || needs.github-release.result == 'success') }}
     permissions:
       contents: read
-    uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/workflows/update-homebrew-binary.yml@5cb2363ab95a512e8d43cc5cb7925a58451cd63a # v1.2.0
+    uses: JacksonFergusonDev/ci-cd-release-infrastructure/.github/workflows/update-homebrew-binary.yml@a680bedb1457f6ea5ff44b282459f900d7d9005a # pin: allow
     with:
       tag: v${{ needs.verify.outputs.version }}
       formula_path: Formula/focal.rb
