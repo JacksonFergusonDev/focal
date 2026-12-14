@@ -217,7 +217,7 @@ jobs:
   smoke-macos-15:
     name: Smoke test on macOS 15
     needs: smoke
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
 
     steps:
