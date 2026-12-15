@@ -23,7 +23,7 @@ jobs:
   # All OS- and architecture-agnostic checks run on a single ARM Ubuntu runner.
   checks:
     name: Lint, Format & Security
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
 
     steps:
@@ -73,7 +73,7 @@ jobs:
   # instrumented binary, so end-to-end behaviour counts toward the floor.
   coverage:
     name: Coverage
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 25
 
     steps:
