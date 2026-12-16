@@ -52,6 +52,13 @@ pollster = "0.4"
 # Smaller distributed binary. Keep panic = "unwind": the picker restores the terminal
 # from a Drop guard while a panic unwinds. opt-level stays at 3: "z" is about 30% smaller
 # but made PDF, web, and large-text extraction 1.5-2.4x slower in benchmarks.
+[profile.dev]
+# Panic backtraces keep file and line numbers; the debugger can't show variables.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 strip = true
 lto = true
