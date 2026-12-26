@@ -45,7 +45,7 @@ format:
     @printf "{{ green }}✔ Formatting complete{{ nc }}\n"
 
 # Run linters and check formatting (Clippy, rustfmt, and Markdown)
-lint:
+lint: build-cache
     @printf "\n{{ blue }}=== Running Linters ==={{ nc }}\n"
     cargo fmt --all -- --check
     cargo clippy --all-targets -- -D warnings
@@ -54,19 +54,19 @@ lint:
     @printf "{{ green }}✔ Linting passed{{ nc }}\n"
 
 # Run the unit and CLI contract tests
-test:
+test: build-cache
     @printf "\n{{ blue }}=== Running Tests ==={{ nc }}\n"
     cargo test --all-targets
     @printf "{{ green }}✔ All tests passed{{ nc }}\n"
 
 # Run tests with LLVM coverage (requires cargo-llvm-cov)
-test-cov:
+test-cov: build-cache
     @printf "\n{{ blue }}=== Running Tests with Coverage ==={{ nc }}\n"
     cargo llvm-cov --all-targets --fail-under-lines 80
     @printf "{{ green }}✔ Coverage run complete{{ nc }}\n"
 
 # Build an optimized release binary
-build:
+build: build-cache
     @printf "\n{{ blue }}=== Building Release Binary ==={{ nc }}\n"
     cargo build --release
     @printf "{{ green }}✔ Build complete{{ nc }}\n"
@@ -88,6 +88,12 @@ changelog:
 # Bump project version (part: major, minor, patch), sync lockfile, commit, tag, and atomic push
 bump part:
     uv run --refresh https://raw.githubusercontent.com/JacksonFergusonDev/ci-cd-release-infrastructure/refs/heads/main/scripts/release.py {{ part }}
+
+# --all-files keeps prek from stashing unstaged edits while the hook runs.
+# Copy compiled third-party crates into an empty target/ (after `cargo clean`), and prune old builds
+[private]
+build-cache:
+    prek run --all-files --hook-stage pre-push worktree-target
 
 # Remove build artifacts and temporary files
 clean:
