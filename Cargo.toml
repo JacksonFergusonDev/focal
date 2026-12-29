@@ -13,7 +13,7 @@ publish = false
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
-git2 = { version = "0.21", features = ["https", "ssh"] }
+git2 = { version = "0.22", features = ["https", "ssh"] }
 ignore = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -32,7 +32,7 @@ sha2 = "0.11.1"
 # Build OpenSSL (used by git2's HTTPS and SSH transports) from source and link it
 # statically, so release binaries and manylinux wheels carry no system libssl dependency.
 openssl-sys = { version = "0.9", features = ["vendored"] }
-signal-hook = "0.3"
+signal-hook = "0.4"
 
 [dev-dependencies]
 libc = "=0.2.192"
